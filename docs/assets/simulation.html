@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en" class="">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rock-paper-scissor Replicator Dynamics</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Added MathJax Configuration -->
+    <script>
+    MathJax = {
+      tex: {
+        inlineMath: [['$', '$'], ['\\(', '\\)']],
+        displayMath: [['$$', '$$'], ['\\[', '\\]']]
+      }
+    };
+    </script>
+    <!-- Added MathJax to render LaTeX -->
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overscroll-behavior: none;
+        }
+        canvas {
+            background-color: #f9fafb; /* gray-50 */
+            border: 1px solid #d1d5db; /* gray-300 */
+        }
+        input[type="number"] {
+            -moz-appearance: textfield;
+        }
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 min-h-screen flex items-center justify-center p-4">
+
+    <div class="w-full max-w-4xl"> <!-- Increased max-width to accommodate two canvases -->
+        <h1 class="text-2xl font-bold text-center mb-2 text-white">Rock-paper-scissor Replicator Dynamics</h1>
+        <p class="text-center text-lg text-gray-400 mb-4">Presented by Yuchen Wang</p>
+        <p class="text-center mb-4 text-gray-400">
+            <!-- Removed the extra backslashes -->
+            $\dot{x_i} = x_i ((Ax)_i - x \cdot Ax)$
+            <span class="mx-4">|</span>
+            $z(T) = \frac{1}{T} \int_0^T x(t) dt$
+        </p>
+
+        <!-- Canvases for the simplex -->
+        <div class="grid grid-cols-2 gap-6 mb-6"> <!-- Always two columns -->
+            <div class="aspect-square w-full rounded-lg overflow-hidden shadow-2xl">
+                <canvas id="xCanvas"></canvas>
+            </div>
+            <div class="aspect-square w-full rounded-lg overflow-hidden shadow-2xl">
+                <canvas id="zCanvas"></canvas>
+            </div>
+        </div>
+
+        <!-- Controls --><div class="bg-gray-800 p-6 rounded-lg shadow-lg border border-gray-700">
+            
+            <!-- b Slider --><div class="mb-4">
+                <div class="flex justify-between items-center mb-1">
+                    <label for="bSlider" class="font-medium text-white">Parameter $b$</label>
+                    <span id="bValue" class="text-lg font-mono text-blue-300">1.50</span>
+                </div>
+                <input type="range" id="bSlider" min="1.01" max="5" step="0.01" value="1.5" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+            </div>
+
+            <!-- Initial State --><div class="mb-4">
+                <label class="block font-medium mb-2 text-white">Initial State $x(0) = (x_1, x_2, x_3)$</label>
+                <div class="grid grid-cols-3 gap-4">
+                    <input type="number" id="x1_init" value="0.8" step="0.1" min="0" class="w-full p-2 rounded-md bg-gray-700 text-white border border-gray-600 focus:ring-blue-500 focus:border-blue-500 text-center">
+                    <input type="number" id="x2_init" value="0.1" step="0.1" min="0" class="w-full p-2 rounded-md bg-gray-700 text-white border border-gray-600 focus:ring-blue-500 focus:border-blue-500 text-center">
+                    <input type="number" id="x3_init" value="0.1" step="0.1" min="0" class="w-full p-2 rounded-md bg-gray-700 text-white border border-gray-600 focus:ring-blue-500 focus:border-blue-500 text-center">
+                </div>
+            </div>
+
+            <!-- Buttons and Time --><div class="flex items-center justify-between">
+                <div>
+                    <button id="startButton" class="px-6 py-2 bg-blue-600 text-white rounded-md font-semibold hover:bg-blue-500 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 mr-2">
+                        Start
+                    </button>
+                    <button id="pauseButton" class="px-6 py-2 bg-gray-600 text-white rounded-md font-semibold hover:bg-gray-500 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-opacity-50">
+                        Pause
+                    </button>
+                </div>
+                <div class="text-right">
+                    <span class="text-sm text-gray-400 block">Time $t$</span>
+                    <span id="timeDisplay" class="text-lg font-mono text-white">0.00</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const xCanvas = document.getElementById('xCanvas');
+        const xCtx = xCanvas.getContext('2d');
+        const zCanvas = document.getElementById('zCanvas'); // New canvas for z(T)
+        const zCtx = zCanvas.getContext('2d');
+        
+        const bSlider = document.getElementById('bSlider');
+        const bValueDisplay = document.getElementById('bValue');
+        const x1Input = document.getElementById('x1_init');
+        const x2Input = document.getElementById('x2_init');
+        const x3Input = document.getElementById('x3_init');
+        const startButton = document.getElementById('startButton');
+        const pauseButton = document.getElementById('pauseButton');
+        const timeDisplay = document.getElementById('timeDisplay');
+
+        let b = parseFloat(bSlider.value);
+        let currentStateVector = [0.8, 0.1, 0.1];
+        let averagedStateVector = [0, 0, 0]; // Initial z(T)
+        let integratedX = [0, 0, 0]; // To accumulate integral of x(t)
+        let simulationTime = 0;
+        let animationFrameId = null;
+        
+        let c1_x, c2_x, c3_x; // Canvas coordinates for x(t) corners
+        let c1_z, c2_z, c3_z; // Canvas coordinates for z(T) corners
+        const padding = 60; 
+
+        function resizeCanvases() {
+            const size = xCanvas.clientWidth; // Both canvases should have the same clientWidth due to CSS
+            xCanvas.width = size;
+            xCanvas.height = size;
+            zCanvas.width = size;
+            zCanvas.height = size;
+            
+            const triangleSide = size - 2 * padding;
+            const triangleHeight = (Math.sqrt(3) / 2) * triangleSide;
+            
+            // Coordinates for xCanvas
+            c1_x = { x: size / 2, y: padding + (size - triangleHeight - 2*padding) / 2 };
+            c2_x = { x: padding, y: c1_x.y + triangleHeight };
+            c3_x = { x: size - padding, y: c1_x.y + triangleHeight };
+
+            // Coordinates for zCanvas (same geometry)
+            c1_z = { x: size / 2, y: padding + (size - triangleHeight - 2*padding) / 2 };
+            c2_z = { x: padding, y: c1_z.y + triangleHeight };
+            c3_z = { x: size - padding, y: c1_z.y + triangleHeight };
+
+            drawSimplex(xCtx, c1_x, c2_x, c3_x, 'x');
+            drawPoint(xCtx, currentStateVector, c1_x, c2_x, c3_x, '#ef4444'); // Red for x(t)
+            
+            drawSimplex(zCtx, c1_z, c2_z, c3_z, 'z');
+            // Only draw z(T) if simulationTime > 0 to avoid division by zero
+            if (simulationTime > 0) {
+                drawPoint(zCtx, averagedStateVector, c1_z, c2_z, c3_z, '#22c55e'); // Green for z(T)
+            } else {
+                // If time is 0, z(T) is undefined, just draw the simplex.
+                // Or you could initialize it to (1/3, 1/3, 1/3) as a conceptual start.
+                // For now, it will just not draw the point.
+            }
+        }
+
+        // Map barycentric coordinates (x1,x2,x3) to 2D canvas (x,y)
+        function mapToCanvas(x1, x2, x3, c1, c2, c3) {
+            const px = x1 * c1.x + x2 * c2.x + x3 * c3.x;
+            const py = x1 * c1.y + x2 * c2.y + x3 * c3.y;
+            return { x: px, y: py };
+        }
+
+        function drawSimplex(context, c1, c2, c3, labelPrefix) {
+            context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+            
+            // Draw triangle
+            context.beginPath();
+            context.moveTo(c1.x, c1.y);
+            context.lineTo(c2.x, c2.y);
+            context.lineTo(c3.x, c3.y);
+            context.closePath();
+            context.strokeStyle = '#6b7280'; // gray-500
+            context.lineWidth = 2;
+            context.stroke();
+
+            // Draw labels
+            context.fillStyle = '#111827'; // gray-900
+            context.font = '16px sans-serif';
+            context.textAlign = 'center';
+            context.textBaseline = 'bottom';
+            context.fillText(`${labelPrefix}_1 = 1`, c1.x, c1.y - 5);
+            
+            context.textAlign = 'right';
+            context.textBaseline = 'top';
+            context.fillText(`${labelPrefix}_2 = 1`, c2.x - 5, c2.y + 5);
+            
+            context.textAlign = 'left';
+            context.textBaseline = 'top';
+            context.fillText(`${labelPrefix}_3 = 1`, c3.x + 5, c3.y + 5);
+
+            // Draw nullclines on the z-graph
+            if (labelPrefix === 'z') {
+                drawNullclines(context, c1, c2, c3, b); // Use global b for simplicity here
+            }
+        }
+
+        function drawNullclines(context, c1, c2, c3, currentB) {
+            context.save();
+            context.strokeStyle = '#3b82f6'; // blue-500
+            context.lineWidth = 1.5;
+            context.setLineDash([4, 4]);
+
+            // Line 1: (Ax)_1 = 0 => x2 - b*x3 = 0 => connects (1,0,0) and (0, b/(b+1), 1/(b+1))
+            let p1_A = mapToCanvas(1, 0, 0, c1, c2, c3);
+            let p1_B = mapToCanvas(0, currentB / (currentB + 1), 1 / (currentB + 1), c1, c2, c3);
+            context.beginPath();
+            context.moveTo(p1_A.x, p1_A.y);
+            context.lineTo(p1_B.x, p1_B.y);
+            context.stroke();
+
+            // Line 2: (Ax)_2 = 0 => -b*x1 + x3 = 0 => connects (0,1,0) and (1/(b+1), 0, b/(b+1))
+            let p2_A = mapToCanvas(0, 1, 0, c1, c2, c3);
+            let p2_B = mapToCanvas(1 / (currentB + 1), 0, currentB / (currentB + 1), c1, c2, c3);
+            context.beginPath();
+            context.moveTo(p2_A.x, p2_A.y);
+            context.lineTo(p2_B.x, p2_B.y);
+            context.stroke();
+
+            // Line 3: (Ax)_3 = 0 => x1 - b*x2 = 0 => connects (0,0,1) and (b/(b+1), 1/(b+1), 0)
+            let p3_A = mapToCanvas(0, 0, 1, c1, c2, c3);
+            let p3_B = mapToCanvas(currentB / (currentB + 1), 1 / (currentB + 1), 0, c1, c2, c3);
+            context.beginPath();
+            context.moveTo(p3_A.x, p3_A.y);
+            context.lineTo(p3_B.x, p3_B.y);
+            context.stroke();
+
+            context.restore();
+        }
+
+        function drawPoint(context, state, c1, c2, c3, color) {
+            const { x: px, y: py } = mapToCanvas(state[0], state[1], state[2], c1, c2, c3);
+            context.beginPath();
+            context.arc(px, py, 6, 0, 2 * Math.PI);
+            context.fillStyle = color;
+            context.fill();
+            context.strokeStyle = '#f9fafb'; // gray-50
+            context.lineWidth = 2;
+            context.stroke();
+        }
+        
+        function getDerivatives(currentState, currentB) {
+            const A = [
+                [0, 1, -currentB],
+                [-currentB, 0, 1],
+                [1, -currentB, 0]
+            ];
+            const x1 = currentState[0];
+            const x2 = currentState[1];
+            const x3 = currentState[2];
+
+            // Calculate (Ax)
+            const Ax = [
+                A[0][0]*x1 + A[0][1]*x2 + A[0][2]*x3,
+                A[1][0]*x1 + A[1][1]*x2 + A[1][2]*x3,
+                A[2][0]*x1 + A[2][1]*x2 + A[2][2]*x3
+            ];
+
+            // Calculate x . (Ax)
+            const xAx = x1 * Ax[0] + x2 * Ax[1] + x3 * Ax[2];
+
+            // Calculate derivatives
+            const dx1 = x1 * (Ax[0] - xAx);
+            const dx2 = x2 * (Ax[1] - xAx);
+            const dx3 = x3 * (Ax[2] - xAx);
+            
+            return [dx1, dx2, dx3];
+        }
+        
+        function updateState() {
+            const dt = 0.01; // Time step
+            const [dx1, dx2, dx3] = getDerivatives(currentStateVector, b);
+            
+            currentStateVector[0] += dx1 * dt;
+            currentStateVector[1] += dx2 * dt;
+            currentStateVector[2] += dx3 * dt;
+
+            // Clip values to prevent negatives from numerical error
+            currentStateVector[0] = Math.max(0, currentStateVector[0]);
+            currentStateVector[1] = Math.max(0, currentStateVector[1]);
+            currentStateVector[2] = Math.max(0, currentStateVector[2]);
+
+            // Re-normalize to stay on the simplex
+            const sum = currentStateVector[0] + currentStateVector[1] + currentStateVector[2];
+            if (sum > 0) {
+                currentStateVector[0] /= sum;
+                currentStateVector[1] /= sum;
+                currentStateVector[2] /= sum;
+            } else {
+                currentStateVector = [1/3, 1/3, 1/3]; // Should not happen, but as a fallback
+            }
+            
+            // Update time-averaged state z(T)
+            integratedX[0] += currentStateVector[0] * dt;
+            integratedX[1] += currentStateVector[1] * dt;
+            integratedX[2] += currentStateVector[2] * dt;
+
+            simulationTime += dt;
+
+            if (simulationTime > 0) {
+                averagedStateVector[0] = integratedX[0] / simulationTime;
+                averagedStateVector[1] = integratedX[1] / simulationTime;
+                averagedStateVector[2] = integratedX[2] / simulationTime;
+            } else {
+                averagedStateVector = [0, 0, 0]; // z(T) is undefined at T=0
+            }
+
+            // Redraw
+            drawSimplex(xCtx, c1_x, c2_x, c3_x, 'x');
+            drawPoint(xCtx, currentStateVector, c1_x, c2_x, c3_x, '#ef4444');
+
+            drawSimplex(zCtx, c1_z, c2_z, c3_z, 'z');
+            if (simulationTime > 0) {
+                 drawPoint(zCtx, averagedStateVector, c1_z, c2_z, c3_z, '#22c55e'); // Green
+            }
+           
+            timeDisplay.textContent = simulationTime.toFixed(2);
+            
+            // Check for equilibrium (derivatives are close to zero)
+            if (Math.abs(dx1) < 1e-6 && Math.abs(dx2) < 1e-6 && Math.abs(dx3) < 1e-6) {
+                stopAnimation();
+            } else {
+                animationFrameId = requestAnimationFrame(updateState);
+            }
+        }
+        
+        function stopAnimation() {
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+        }
+
+        function startSimulation() {
+            stopAnimation(); // Stop any existing animation
+            
+            simulationTime = 0; // Reset time
+            integratedX = [0, 0, 0]; // Reset integral
+            averagedStateVector = [0, 0, 0]; // Reset average
+            b = parseFloat(bSlider.value); // Get current b value
+            
+            // Normalize initial inputs
+            let v1 = Math.max(0, parseFloat(x1Input.value) || 0);
+            let v2 = Math.max(0, parseFloat(x2Input.value) || 0);
+            let v3 = Math.max(0, parseFloat(x3Input.value) || 0);
+            let sum = v1 + v2 + v3;
+            
+            if (sum === 0) {
+                v1 = 1; v2 = 1; v3 = 1; sum = 3; // Default to center if all are zero
+            }
+            
+            currentStateVector = [v1 / sum, v2 / sum, v3 / sum];
+
+            // Update input boxes with normalized values
+            x1Input.value = currentStateVector[0].toFixed(3);
+            x2Input.value = currentStateVector[1].toFixed(3);
+            x3Input.value = currentStateVector[2].toFixed(3);
+            
+            timeDisplay.textContent = simulationTime.toFixed(2);
+
+            // Initial draw for both canvases
+            drawSimplex(xCtx, c1_x, c2_x, c3_x, 'x');
+            drawPoint(xCtx, currentStateVector, c1_x, c2_x, c3_x, '#ef4444');
+
+            drawSimplex(zCtx, c1_z, c2_z, c3_z, 'z');
+            // z(T) is not drawn at T=0 as it's undefined
+            
+            animationFrameId = requestAnimationFrame(updateState); // Start animation
+        }
+
+        function pauseSimulation() {
+            stopAnimation();
+        }
+
+        // Event Listeners
+        bSlider.addEventListener('input', (e) => {
+            b = parseFloat(e.target.value);
+            bValueDisplay.textContent = b.toFixed(2);
+            
+            // Redraw z-graph to update nullclines live
+            if (c1_z) { // Check if canvas has been sized
+                drawSimplex(zCtx, c1_z, c2_z, c3_z, 'z');
+                if (simulationTime > 0) {
+                    drawPoint(zCtx, averagedStateVector, c1_z, c2_z, c3_z, '#22c55e'); // Green
+                }
+            }
+        });
+
+        startButton.addEventListener('click', startSimulation);
+        pauseButton.addEventListener('click', pauseSimulation);
+        
+        // Initial setup
+        window.addEventListener('resize', resizeCanvases);
+        
+        // Initial draw without starting animation
+        setTimeout(() => {
+            resizeCanvases();
+            timeDisplay.textContent = simulationTime.toFixed(2);
+            // Initial draw of points (x(t) at t=0, z(T) not drawn yet)
+            drawPoint(xCtx, currentStateVector, c1_x, c2_x, c3_x, '#ef4444');
+        }, 10);
+
+    </script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
